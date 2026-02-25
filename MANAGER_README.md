@@ -103,3 +103,7 @@ SQLite (session_history table)
 - `xterm.js 5.3.0` — browser terminal (CDN, no install)
 - `xterm-addon-fit` — responsive terminal sizing
 - `xterm-addon-web-links` — clickable URLs in terminal
+
+---
+
+Developed by **[KCCS](https://kccsonline.com)** — [kccsonline.com](https://kccsonline.com)
