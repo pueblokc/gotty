@@ -1,3 +1,147 @@
+# GoTTY Manager — Enhanced by KCCS
+
+> Terminal session manager with web admin dashboard — built on top of GoTTY, the 22K-star terminal sharing tool.
+
+![Admin Dashboard](docs/screenshots/admin.png)
+
+## What's New in This Fork
+
+- **Session management API** — create, list, and kill terminal sessions via REST
+- **Token-based auth** — each session gets a unique 256-bit token; WebSocket connections require it
+- **Admin dashboard** — live-updating session table, stats, kill buttons, one-click new session
+- **xterm.js terminal** — full-featured browser terminal with fit and web-links addons
+- **Session history** — all sessions logged to SQLite with start/end times and exit codes
+- **Rate limiting** — max 10 session creations per minute per IP via SlowAPI
+- **WebSocket proxy** — browser-to-subprocess stdin/stdout via binary WebSocket frames
+- **Dark theme** — GitHub-dark colour palette throughout
+
+## Quick Start
+
+```bash
+# Install dependencies
+pip install fastapi uvicorn[standard] aiosqlite slowapi
+
+# Run the manager
+python -m uvicorn gotty_manager.app:app --host 0.0.0.0 --port 8507
+
+# Or via the module directly
+python gotty_manager/app.py
+```
+
+Open **http://localhost:8507** to see the admin dashboard.
+
+## Screenshots
+
+| Screenshot | Description |
+|---|---|
+| ![Admin Dashboard](docs/screenshots/admin.png) | Live session management with stats, kill buttons, and one-click terminal creation |
+
+## Features
+
+| Feature | Details |
+|---|---|
+| **Session management** | Create, list, and kill terminal sessions via REST API |
+| **Token auth** | Each session gets a unique 256-bit token; WebSocket connections require it |
+| **Session history** | All sessions logged to SQLite with start/end times and exit codes |
+| **xterm.js terminal** | Full-featured browser terminal loaded from CDN (no bundler needed) |
+| **Admin dashboard** | Live-updating session table, stats, kill buttons, one-click new session |
+| **WebSocket proxy** | Browser-to-subprocess stdin/stdout via binary WebSocket frames |
+| **Rate limiting** | Max 10 session creations per minute per IP (via SlowAPI) |
+| **Dark theme** | GitHub-dark colour palette throughout |
+
+## API Reference
+
+### Sessions
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/sessions` | List all active sessions |
+| `POST` | `/api/sessions` | Create a new terminal session |
+| `DELETE` | `/api/sessions/{id}` | Terminate a session |
+| `GET` | `/api/history` | Session history from SQLite |
+| `GET` | `/api/health` | Health check + active session count |
+
+### Create Session Body
+
+```json
+{
+  "command": ["powershell.exe", "-NoLogo"],
+  "label": "My Terminal"
+}
+```
+
+Both fields are optional. `command` defaults to the system shell (`powershell.exe` on Windows, `$SHELL` on Linux/macOS).
+
+### WebSocket
+
+```
+ws://localhost:8507/ws/{session_id}?token={token}
+```
+
+Binary frames: raw bytes forwarded to/from the subprocess stdin/stdout.
+Text frames: JSON control messages (`{"type": "exit", "code": 0}`).
+
+### Pages
+
+| URL | Description |
+|---|---|
+| `/` | Admin dashboard |
+| `/terminal/{session_id}?token={token}` | xterm.js terminal for a session |
+
+## Architecture
+
+```
+Browser (xterm.js)
+     | WebSocket (binary)
+FastAPI app (port 8507)
+     | asyncio subprocess pipes
+System Shell (powershell / bash)
+     |
+SQLite (session_history table)
+```
+
+## Docker
+
+```dockerfile
+FROM python:3.12-slim
+WORKDIR /app
+COPY gotty_manager/ gotty_manager/
+RUN pip install --no-cache-dir fastapi uvicorn[standard] aiosqlite slowapi
+EXPOSE 8507
+CMD ["uvicorn", "gotty_manager.app:app", "--host", "0.0.0.0", "--port", "8507"]
+```
+
+```bash
+docker build -t gotty-manager .
+docker run -p 8507:8507 gotty-manager
+```
+
+## Rate Limits
+
+- Session creation: **10 per minute per IP**
+- All other endpoints: **200 per minute per IP**
+
+## Security Notes
+
+- Tokens are 256-bit URL-safe random strings (`secrets.token_urlsafe(32)`)
+- WebSocket connections are rejected without a valid token
+- For production: add TLS termination (nginx/caddy) and restrict the admin dashboard behind authentication
+
+## Dependencies
+
+- `fastapi` — web framework
+- `uvicorn[standard]` — ASGI server with WebSocket support
+- `aiosqlite` — async SQLite for session history
+- `slowapi` — rate limiting middleware
+- `xterm.js 5.3.0` — browser terminal (CDN, no install)
+- `xterm-addon-fit` — responsive terminal sizing
+- `xterm-addon-web-links` — clickable URLs in terminal
+
+---
+
+<details>
+<summary>Original Project README</summary>
+
 # ![](https://raw.githubusercontent.com/yudai/gotty/master/resources/favicon.png) GoTTY - Share your terminal as a web application
 
 [![GitHub release](http://img.shields.io/github/release/yudai/gotty.svg?style=flat-square)][release]
@@ -47,31 +191,31 @@ By default, GoTTY starts a web server at port 8080. Open the URL on your web bro
 ## Options
 
 ```
---address value, -a value     IP address to listen (default: "0.0.0.0") [$GOTTY_ADDRESS]
---port value, -p value        Port number to liten (default: "8080") [$GOTTY_PORT]
---permit-write, -w            Permit clients to write to the TTY (BE CAREFUL) [$GOTTY_PERMIT_WRITE]
---credential value, -c value  Credential for Basic Authentication (ex: user:pass, default disabled) [$GOTTY_CREDENTIAL]
---random-url, -r              Add a random string to the URL [$GOTTY_RANDOM_URL]
---random-url-length value     Random URL length (default: 8) [$GOTTY_RANDOM_URL_LENGTH]
---tls, -t                     Enable TLS/SSL [$GOTTY_TLS]
---tls-crt value               TLS/SSL certificate file path (default: "~/.gotty.crt") [$GOTTY_TLS_CRT]
---tls-key value               TLS/SSL key file path (default: "~/.gotty.key") [$GOTTY_TLS_KEY]
---tls-ca-crt value            TLS/SSL CA certificate file for client certifications (default: "~/.gotty.ca.crt") [$GOTTY_TLS_CA_CRT]
---index value                 Custom index.html file [$GOTTY_INDEX]
---title-format value          Title format of browser window (default: "{{ .command }}@{{ .hostname }}") [$GOTTY_TITLE_FORMAT]
---reconnect                   Enable reconnection [$GOTTY_RECONNECT]
---reconnect-time value        Time to reconnect (default: 10) [$GOTTY_RECONNECT_TIME]
---max-connection value        Maximum connection to gotty (default: 0) [$GOTTY_MAX_CONNECTION]
---once                        Accept only one client and exit on disconnection [$GOTTY_ONCE]
---timeout value               Timeout seconds for waiting a client(0 to disable) (default: 0) [$GOTTY_TIMEOUT]
---permit-arguments            Permit clients to send command line arguments in URL (e.g. http://example.com:8080/?arg=AAA&arg=BBB) [$GOTTY_PERMIT_ARGUMENTS]
---width value                 Static width of the screen, 0(default) means dynamically resize (default: 0) [$GOTTY_WIDTH]
---height value                Static height of the screen, 0(default) means dynamically resize (default: 0) [$GOTTY_HEIGHT]
---ws-origin value             A regular expression that matches origin URLs to be accepted by WebSocket. No cross origin requests are acceptable by default [$GOTTY_WS_ORIGIN]
---term value                  Terminal name to use on the browser, one of xterm or hterm. (default: "xterm") [$GOTTY_TERM]
---close-signal value          Signal sent to the command process when gotty close it (default: SIGHUP) (default: 1) [$GOTTY_CLOSE_SIGNAL]
---close-timeout value         Time in seconds to force kill process after client is disconnected (default: -1) (default: -1) [$GOTTY_CLOSE_TIMEOUT]
---config value                Config file path (default: "~/.gotty") [$GOTTY_CONFIG]
+--address value, -a value     IP address to listen (default: "0.0.0.0")
+--port value, -p value        Port number to liten (default: "8080")
+--permit-write, -w            Permit clients to write to the TTY (BE CAREFUL)
+--credential value, -c value  Credential for Basic Authentication (ex: user:pass, default disabled)
+--random-url, -r              Add a random string to the URL
+--random-url-length value     Random URL length (default: 8)
+--tls, -t                     Enable TLS/SSL
+--tls-crt value               TLS/SSL certificate file path (default: "~/.gotty.crt")
+--tls-key value               TLS/SSL key file path (default: "~/.gotty.key")
+--tls-ca-crt value            TLS/SSL CA certificate file for client certifications (default: "~/.gotty.ca.crt")
+--index value                 Custom index.html file
+--title-format value          Title format of browser window (default: "{{ .command }}@{{ .hostname }}")
+--reconnect                   Enable reconnection
+--reconnect-time value        Time to reconnect (default: 10)
+--max-connection value        Maximum connection to gotty (default: 0)
+--once                        Accept only one client and exit on disconnection
+--timeout value               Timeout seconds for waiting a client(0 to disable) (default: 0)
+--permit-arguments            Permit clients to send command line arguments in URL
+--width value                 Static width of the screen, 0(default) means dynamically resize (default: 0)
+--height value                Static height of the screen, 0(default) means dynamically resize (default: 0)
+--ws-origin value             A regular expression that matches origin URLs to be accepted by WebSocket
+--term value                  Terminal name to use on the browser, one of xterm or hterm. (default: "xterm")
+--close-signal value          Signal sent to the command process when gotty close it (default: SIGHUP) (default: 1)
+--close-timeout value         Time in seconds to force kill process after client is disconnected (default: -1)
+--config value                Config file path (default: "~/.gotty")
 --version, -v                 print the version
 ```
 
@@ -94,25 +238,15 @@ preferences {
 }
 ```
 
-See the [`.gotty`](https://github.com/yudai/gotty/blob/master/.gotty) file in this repository for the list of configuration options.
-
 ### Security Options
 
-By default, GoTTY doesn't allow clients to send any keystrokes or commands except terminal window resizing. When you want to permit clients to write input to the TTY, add the `-w` option. However, accepting input from remote clients is dangerous for most commands. When you need interaction with the TTY for some reasons, consider starting GoTTY with tmux or GNU Screen and run your command on it (see "Sharing with Multiple Clients" section for detail).
+By default, GoTTY doesn't allow clients to send any keystrokes or commands except terminal window resizing. When you want to permit clients to write input to the TTY, add the `-w` option. However, accepting input from remote clients is dangerous for most commands. When you need interaction with the TTY for some reasons, consider starting GoTTY with tmux or GNU Screen and run your command on it.
 
-To restrict client access, you can use the `-c` option to enable the basic authentication. With this option, clients need to input the specified username and password to connect to the GoTTY server. Note that the credentical will be transmitted between the server and clients in plain text. For more strict authentication, consider the SSL/TLS client certificate authentication described below.
+To restrict client access, you can use the `-c` option to enable the basic authentication. With this option, clients need to input the specified username and password to connect to the GoTTY server.
 
-The `-r` option is a little bit casualer way to restrict access. With this option, GoTTY generates a random URL so that only people who know the URL can get access to the server.  
+The `-r` option is a little bit casualer way to restrict access. With this option, GoTTY generates a random URL so that only people who know the URL can get access to the server.
 
-All traffic between the server and clients are NOT encrypted by default. When you send secret information through GoTTY, we strongly recommend you use the `-t` option which enables TLS/SSL on the session. By default, GoTTY loads the crt and key files placed at `~/.gotty.crt` and `~/.gotty.key`. You can overwrite these file paths with the `--tls-crt` and `--tls-key` options. When you need to generate a self-signed certification file, you can use the `openssl` command.
-
-```sh
-openssl req -x509 -nodes -days 9999 -newkey rsa:2048 -keyout ~/.gotty.key -out ~/.gotty.crt
-```
-
-(NOTE: For Safari uses, see [how to enable self-signed certificates for WebSockets](http://blog.marcon.me/post/24874118286/secure-websockets-safari) when use self-signed certificates)
-
-For additional security, you can use the SSL/TLS client certificate authentication by providing a CA certificate file to the `--tls-ca-crt` option (this option requires the `-t` or `--tls` to be set). This option requires all clients to send valid client certificates that are signed by the specified certification authority.
+All traffic between the server and clients are NOT encrypted by default. When you send secret information through GoTTY, we strongly recommend you use the `-t` option which enables TLS/SSL on the session.
 
 ## Sharing with Multiple Clients
 
@@ -124,23 +258,6 @@ For example, you can start a new tmux session named `gotty` with `top` command b
 $ gotty tmux new -A -s gotty top
 ```
 
-This command doesn't allow clients to send keystrokes, however, you can attach the session from your local terminal and run operations like switching the mode of the `top` command. To connect to the tmux session from your terminal, you can use following command.
-
-```sh
-$ tmux new -A -s gotty
-```
-
-By using terminal multiplexers, you can have the control of your terminal and allow clients to just see your screen.
-
-### Quick Sharing on tmux
-
-To share your current session with others by a shortcut key, you can add a line like below to your `.tmux.conf`.
-
-```
-# Start GoTTY in a new window with C-t
-bind-key C-t new-window "gotty tmux attach -t `tmux display -p '#S'`"
-```
-
 ## Playing with Docker
 
 When you want to create a jailed environment for each client, you can use Docker containers like following:
@@ -149,51 +266,25 @@ When you want to create a jailed environment for each client, you can use Docker
 $ gotty -w docker run -it --rm busybox
 ```
 
-## Development
-
-You can build a binary using the following commands. Windows is not supported now. go1.9 is required.
-
-```sh
-# Install tools
-go get github.com/jteeuwen/go-bindata/...
-go get github.com/tools/godep
-
-# Build
-make
-```
-
-To build the frontend part (JS files and other static files), you need `npm`.
-
 ## Architecture
 
-GoTTY uses [xterm.js](https://xtermjs.org/) and [hterm](https://groups.google.com/a/chromium.org/forum/#!forum/chromium-hterm) to run a JavaScript based terminal on web browsers. GoTTY itself provides a websocket server that simply relays output from the TTY to clients and receives input from clients and forwards it to the TTY. This hterm + websocket idea is inspired by [Wetty](https://github.com/krishnasrinivas/wetty).
+GoTTY uses [xterm.js](https://xtermjs.org/) and [hterm](https://groups.google.com/a/chromium.org/forum/#!forum/chromium-hterm) to run a JavaScript based terminal on web browsers. GoTTY itself provides a websocket server that simply relays output from the TTY to clients and receives input from clients and forwards it to the TTY.
 
 ## Alternatives
 
-### Command line client
-
-* [gotty-client](https://github.com/moul/gotty-client): If you want to connect to GoTTY server from your terminal
-
-### Terminal/SSH on Web Browsers
-
-* [Secure Shell (Chrome App)](https://chrome.google.com/webstore/detail/secure-shell/pnhechapfaindjhompbnflcldabbghjo): If you are a chrome user and need a "real" SSH client on your web browser, perhaps the Secure Shell app is what you want
-* [Wetty](https://github.com/krishnasrinivas/wetty): Node based web terminal (SSH/login)
-* [ttyd](https://tsl0922.github.io/ttyd): C port of GoTTY with CJK and IME support
-
-### Terminal Sharing
-
-* [tmate](http://tmate.io/): Forked-Tmux based Terminal-Terminal sharing
-* [termshare](https://termsha.re): Terminal-Terminal sharing through a HTTP server
-* [tmux](https://tmux.github.io/): Tmux itself also supports TTY sharing through SSH)
+- [gotty-client](https://github.com/moul/gotty-client): If you want to connect to GoTTY server from your terminal
+- [Secure Shell (Chrome App)](https://chrome.google.com/webstore/detail/secure-shell/pnhechapfaindjhompbnflcldabbghjo): Chrome SSH client
+- [Wetty](https://github.com/krishnasrinivas/wetty): Node based web terminal (SSH/login)
+- [ttyd](https://tsl0922.github.io/ttyd): C port of GoTTY with CJK and IME support
+- [tmate](http://tmate.io/): Forked-Tmux based Terminal-Terminal sharing
+- [termshare](https://termsha.re): Terminal-Terminal sharing through a HTTP server
 
 # License
 
 The MIT License
 
+</details>
+
 ---
 
-## Fork Maintainer
-
-This fork is maintained by **[KCCS](https://kccsonline.com)** with custom web UI enhancements and monitoring integrations.
-
-*[kccsonline.com](https://kccsonline.com)*
+Developed by **[KCCS](https://kccsonline.com)** — [kccsonline.com](https://kccsonline.com)
